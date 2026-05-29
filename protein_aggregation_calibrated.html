@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Protein Aggregation Simulation — Calibrated to Lab Units</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,-apple-system,sans-serif;background:#0d1117;color:#e6edf3;padding:18px;max-width:920px;margin:0 auto}
+h1{font-size:17px;font-weight:500;margin-bottom:2px;color:#e6edf3}
+.subtitle{font-size:12px;color:#8b949e;margin-bottom:14px}
+.ctrl-row{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:10px;align-items:flex-end}
+.ctrl{display:flex;flex-direction:column;gap:3px;min-width:180px;flex:1}
+.ctrl-head{display:flex;justify-content:space-between;align-items:baseline}
+.ctrl-head label{font-size:12px;color:#8b949e}
+.ctrl-head .val{font-size:13px;font-weight:500;color:#e6edf3}
+.ctrl-head .sub{font-size:11px;color:#6e7681}
+input[type=range]{width:100%;accent-color:#388bfd;cursor:pointer}
+.tickmarks{display:flex;justify-content:space-between;padding:0 1px;margin-top:2px}
+.tickmarks span{font-size:10px;color:#6e7681;text-align:center;flex:1}
+.tickmarks span.hi{color:#d29922;font-weight:500}
+#btn-row{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+button{font-size:12px;padding:4px 12px;border:1px solid #30363d;border-radius:6px;background:transparent;color:#e6edf3;cursor:pointer}
+button:hover{background:#21262d}
+button.on{background:#1f4a7a;color:#79c0ff;border-color:#388bfd}
+button.preset{background:#161b22;font-size:11px;padding:3px 10px;color:#8b949e}
+button.preset:hover{background:#21262d;color:#e6edf3}
+#canvas{width:100%;display:block;border-radius:8px;border:1px solid #30363d}
+#prot-bar-wrap{margin-top:8px;display:flex;align-items:center;gap:8px;font-size:11px;color:#8b949e}
+#prot-bar-bg{flex:1;height:6px;border-radius:3px;background:#21262d;overflow:hidden}
+#prot-bar-fill{height:100%;background:#4CAF50;border-radius:3px;transition:width 0.3s}
+#stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:10px}
+.stat{background:#161b22;border:1px solid #30363d;border-radius:6px;padding:8px 10px;text-align:center}
+.stat .val{font-size:20px;font-weight:500;color:#e6edf3}
+.stat .lbl{font-size:11px;color:#8b949e;margin-top:1px}
+.stat .ref{font-size:9px;color:#6e7681;margin-top:1px}
+#legend{display:flex;flex-wrap:wrap;gap:12px;margin-top:10px;font-size:11px;color:#8b949e}
+.leg{display:flex;align-items:center;gap:5px}
+.dot{width:10px;height:10px;border-radius:50%;flex-shrink:0}
+#refs{margin-top:12px;font-size:11px;color:#6e7681;line-height:1.7;border-top:1px solid #21262d;padding-top:10px}
+#refs strong{color:#8b949e;font-weight:500}
+</style>
+</head>
+<body>
+
+<h1>Protein Aggregation at the Air–Water Interface</h1>
+<p class="subtitle">Calibrated simulation — real lab units &nbsp;|&nbsp; Tyler Gray &nbsp;|&nbsp; Kreilgaard et al. (1998), Kiese et al. (2008)</p>
+
+<div id="btn-row">
+  <button id="btnPlay">Pause</button>
+  <button id="btnReset">Reset</button>
+  <button id="btnAgit" onclick="toggleAgit()">Agitate</button>
+  <button class="preset" onclick="setPreset(5,0,400)">Kreilgaard 0 µM</button>
+  <button class="preset" onclick="setPreset(5,6,400)">Kreilgaard 6 µM</button>
+  <button class="preset" onclick="setPreset(5,60,400)">Kreilgaard 60 µM (CMC)</button>
+  <button class="preset" onclick="setPreset(10,41,400)">Kiese 0.005% PS20</button>
+</div>
+
+<div class="ctrl-row">
+  <div class="ctrl">
+    <div class="ctrl-head">
+      <label>Protein concentration</label>
+      <span><span class="val" id="oConc">5</span> <span class="sub">mg/mL</span></span>
+    </div>
+    <input type="range" id="slConc" min="1" max="10" value="5" step="1" oninput="updConc()">
+    <div class="tickmarks"><span>1</span><span>5</span><span>10</span></div>
+  </div>
+
+  <div class="ctrl">
+    <div class="ctrl-head">
+      <label>PS20 concentration</label>
+      <span><span class="val" id="oPS">0</span> <span class="sub">µM</span> <span class="sub" id="oPSpct"></span></span>
+    </div>
+    <input type="range" id="slPS" min="0" max="240" value="0" step="1" oninput="updPS()">
+    <div class="tickmarks">
+      <span>0</span><span>6</span><span class="hi">60&#x2605;CMC</span><span>120</span><span>240</span>
+    </div>
+  </div>
+
+  <div class="ctrl">
+    <div class="ctrl-head">
+      <label>Agitation speed</label>
+      <span><span class="val" id="oRPM">0</span> <span class="sub">rpm</span></span>
+    </div>
+    <input type="range" id="slRPM" min="0" max="400" value="0" step="50" oninput="updRPM()">
+    <div class="tickmarks"><span>0</span><span>100</span><span>200</span><span>300</span><span>400</span></div>
+  </div>
+</div>
+
+<canvas id="canvas" height="300"></canvas>
+
+<div id="prot-bar-wrap">
+  <span>PS20 protection</span>
+  <div id="prot-bar-bg"><div id="prot-bar-fill" style="width:0%"></div></div>
+  <span id="prot-pct" style="font-weight:500;color:#e6edf3">0%</span>
+  <span id="prot-label" style="font-size:10px;color:#6e7681"></span>
+</div>
+
+<div id="stats">
+  <div class="stat"><div class="val" id="s-nat">100%</div><div class="lbl">Native protein</div><div class="ref">HPLC-SEC proxy</div></div>
+  <div class="stat"><div class="val" id="s-time">0.0 h</div><div class="lbl">Stress time</div><div class="ref">calibrated</div></div>
+  <div class="stat"><div class="val" id="s-agg">0</div><div class="lbl">Aggregate clusters</div><div class="ref">DLS proxy</div></div>
+  <div class="stat"><div class="val" id="s-svp">0</div><div class="lbl">Sub-visible particles</div><div class="ref">&ge;2 µm proxy</div></div>
+</div>
+
+<div id="legend">
+  <span class="leg"><span class="dot" style="background:#5B9BD5"></span>Native protein (folded)</span>
+  <span class="leg"><span class="dot" style="background:#ED7D31"></span>Unfolded at interface</span>
+  <span class="leg"><span class="dot" style="background:#C00000"></span>Aggregate (number = molecule count)</span>
+  <span class="leg"><span class="dot" style="background:#4CAF50"></span>Tween 20 monomer</span>
+</div>
+
+<div id="refs">
+  <strong>Calibration anchors:</strong>
+  Kreilgaard et al. (1998) J Pharm Sci 87:1597-1603 — 400 rpm orbital shaker, rFXIII 1/5/10 mg/mL, Tween 20 0–120 µM;
+  ~100% native protein loss by 24 h at 0 µM, near-complete protection at 60–120 µM.<br>
+  Kiese et al. (2008) J Pharm Sci 97(10):4347-4366 — IgG1 antibody, 0–0.05% PS20 (0–407 µM), 400 rpm shaking vs. stirring, 168 h.<br>
+  <strong>PS20 protection model:</strong> Hill equation, n=2, K<sub>D</sub>=40 µM (fitted to Kreilgaard 0/6/60/120 µM data).
+  Protection at 6 µM = 2%; 60 µM (CMC) = 69%; 120 µM = 90%.<br>
+  <strong>Unit conversions:</strong> CMC (Tween 20) ≈ 60 µM. MW PS20 = 1228 g/mol; 1 µM ≈ 0.000123% w/v.
+  Kiese 0.0025% = 20 µM; 0.005% = 41 µM; 0.01% = 81 µM.<br>
+  <strong>Time scale:</strong> 1 tick = 0.003 h; base shedding k = 3.5×10<sup>-4</sup> tick<sup>-1</sup> at 400 rpm, 0 µM PS20 → ~80% loss by 24 h (Kreilgaard Fig. 1B).
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const W = 800, H = 300;
+canvas.width = W; canvas.height = H;
+const IY = 72, BB = H - 28;
+const CMC = 60, TIME_SCALE = 0.003, K_SHED_BASE = 0.00035, MW_PS20 = 1228;
+let running = true, agitating = false, simTime = 0, svp = 0;
+let proteins = [], surfs = [], aggs = [];
+
+function ps20Prot(uM) { const KD=40,n=2; return Math.pow(uM,n)/(Math.pow(KD,n)+Math.pow(uM,n)); }
+function pctWV(uM) { const p=uM*MW_PS20/1e7; return p<0.001?p.toFixed(5):p.toFixed(4); }
+function getConc() { return parseFloat(document.getElementById('slConc').value); }
+function getPS()   { return parseFloat(document.getElementById('slPS').value); }
+function getRPM()  { return parseFloat(document.getElementById('slRPM').value); }
+function rand(a,b) { return a+Math.random()*(b-a); }
+
+function updConc() { document.getElementById('oConc').textContent=getConc(); initProteins(); }
+function updPS() {
+  const uM=getPS();
+  document.getElementById('oPS').textContent=uM;
+  document.getElementById('oPSpct').textContent='('+pctWV(uM)+'% w/v)';
+  if(agitating) initSurfs();
+  updProtBar();
+}
+function updRPM() { document.getElementById('oRPM').textContent=getRPM(); }
+function updProtBar() {
+  const p=ps20Prot(getPS()), pct=Math.round(p*100), uM=getPS();
+  document.getElementById('prot-bar-fill').style.width=pct+'%';
+  document.getElementById('prot-pct').textContent=pct+'%';
+  const labels=['no protection','below Kiese minimum','below CMC','near CMC','above CMC'];
+  const lbl = uM===0?labels[0]:uM<20?labels[1]:uM<CMC?labels[2]:uM<CMC*1.5?labels[3]:labels[4];
+  document.getElementById('prot-label').textContent=lbl;
+}
+
+function initProteins() {
+  proteins=[];
+  const n=Math.max(4,Math.round(getConc()*4));
+  for(let i=0;i<n;i++) proteins.push({x:rand(20,W-20),y:rand(IY+25,BB-15),vx:rand(-0.5,0.5),vy:rand(-0.5,0.5),r:9,state:'native',adsorbed:false,t:Math.random()*200});
+}
+function initSurfs() {
+  surfs=[];
+  const n=Math.min(90,Math.round(getPS()*0.55));
+  for(let i=0;i<n;i++) surfs.push({x:rand(15,W-15),y:rand(IY+8,BB-8),vx:rand(-0.8,0.8),vy:rand(-1.0,-0.1),r:4.5,onInterface:false,t:Math.random()*100});
+}
+
+function toggleAgit() {
+  agitating=!agitating;
+  document.getElementById('btnAgit').classList.toggle('on',agitating);
+  if(agitating) initSurfs(); else surfs=[];
+}
+function setPreset(c,ps,rpm) {
+  document.getElementById('slConc').value=c; document.getElementById('slPS').value=ps; document.getElementById('slRPM').value=rpm;
+  document.getElementById('oConc').textContent=c; document.getElementById('oPS').textContent=ps;
+  document.getElementById('oPSpct').textContent='('+pctWV(ps)+'% w/v)'; document.getElementById('oRPM').textContent=rpm;
+  updProtBar(); simTime=0; svp=0; aggs=[]; initProteins(); if(agitating) initSurfs();
+}
+document.getElementById('btnPlay').onclick=function(){
+  running=!running; this.textContent=running?'Pause':'Play'; if(running) loop();
+};
+document.getElementById('btnReset').onclick=function(){
+  simTime=0; svp=0; aggs=[]; agitating=false; surfs=[];
+  document.getElementById('btnAgit').classList.remove('on'); initProteins(); updateStats();
+};
+
+function ifaceCov() {
+  const slots=new Array(50).fill(false);
+  surfs.forEach(s=>{ if(s.onInterface){const i=Math.floor(s.x/(W/50));if(i>=0&&i<50)slots[i]=true;} });
+  return slots.filter(Boolean).length/50;
+}
+
+function update() {
+  const rpm=agitating?getRPM():0, agitStr=rpm/400;
+  const prot=ps20Prot(getPS()), shedProb=agitStr*K_SHED_BASE*(1-prot*0.85);
+  surfs.forEach(s=>{
+    s.vx+=(Math.random()-0.5)*0.07; s.vy+=(Math.random()-0.5)*0.07;
+    if(agitating){s.vx+=(Math.random()-0.5)*agitStr*1.2;s.vy+=(Math.random()-0.5)*agitStr*1.2;}
+    s.x+=s.vx; s.y+=s.vy; s.vx*=0.97; s.vy*=0.97;
+    if(!s.onInterface&&s.y<IY+6){s.onInterface=true;s.y=IY+4;s.vy=0;}
+    if(s.onInterface){s.y=IY+4+Math.sin(s.t)*1.3;s.t+=0.05;s.vx*=0.91;
+      if(agitating&&Math.random()<0.03*agitStr){s.onInterface=false;s.vy=rand(0.4,1.2);}}
+    if(s.x<4){s.x=4;s.vx=Math.abs(s.vx);}if(s.x>W-4){s.x=W-4;s.vx=-Math.abs(s.vx);}
+    if(s.y>BB){s.y=BB;s.vy=-Math.abs(s.vy)*0.5;}if(s.y<IY&&!s.onInterface)s.vy=Math.abs(s.vy)*0.5;
+  });
+  proteins.forEach(p=>{
+    if(p.state==='dead')return; p.t+=0.02;
+    p.vx+=(Math.random()-0.5)*0.05; p.vy+=(Math.random()-0.5)*0.05;
+    if(agitating){p.vx+=(Math.random()-0.5)*agitStr*0.4;p.vy+=(Math.random()-0.5)*agitStr*0.4;}
+    p.x+=p.vx; p.y+=p.vy; p.vx*=0.97; p.vy*=0.97;
+    if(p.x<14){p.x=14;p.vx=Math.abs(p.vx);}if(p.x>W-14){p.x=W-14;p.vx=-Math.abs(p.vx);}
+    if(p.y>BB-p.r){p.y=BB-p.r;p.vy=-Math.abs(p.vy)*0.5;}
+    if(!p.adsorbed&&p.y<IY+p.r+3){
+      const blocked=surfs.some(s=>s.onInterface&&Math.abs(s.x-p.x)<20);
+      if(!blocked){p.adsorbed=true;p.state='unfolded';p.y=IY+p.r;p.vy=0;}
+      else{p.vy=Math.abs(p.vy)*0.6;p.y=IY+p.r+3;}
+    }
+    if(p.adsorbed&&p.state==='unfolded'){
+      p.y=IY+p.r+Math.sin(p.t)*1.4; p.vx*=0.91;
+      if(agitating&&Math.random()<shedProb){p.state='shed';p.adsorbed=false;p.vy=rand(1.0,2.5);p.vx=rand(-1.2,1.2);}
+    }
+    if(p.state==='shed'){
+      let merged=false;
+      aggs.forEach(a=>{const dx=a.x-p.x,dy=a.y-p.y;if(Math.sqrt(dx*dx+dy*dy)<a.r+p.r+3){a.n++;a.r=Math.min(24,a.r+1.6);merged=true;p.state='dead';}});
+      if(!merged&&Math.random()<0.012){aggs.push({x:p.x,y:p.y,vx:rand(-0.25,0.25),vy:rand(0.1,0.5),r:10,n:2});p.state='dead';svp++;}
+    }
+  });
+  aggs.forEach(a=>{
+    a.vx+=(Math.random()-0.5)*0.02; a.vy+=(Math.random()-0.5)*0.02;
+    if(agitating){a.vx+=(Math.random()-0.5)*agitStr*0.3;a.vy+=(Math.random()-0.5)*agitStr*0.3;}
+    a.x+=a.vx; a.y+=a.vy; a.vx*=0.985; a.vy*=0.985;
+    if(a.x<a.r){a.x=a.r;a.vx=Math.abs(a.vx);}if(a.x>W-a.r){a.x=W-a.r;a.vx=-Math.abs(a.vx);}
+    if(a.y<IY+a.r){a.y=IY+a.r;a.vy=Math.abs(a.vy);}if(a.y>BB-a.r){a.y=BB-a.r;a.vy=-Math.abs(a.vy)*0.5;}
+  });
+  simTime++;
+}
+
+function draw() {
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle='rgba(180,210,255,0.07)'; ctx.fillRect(0,0,W,IY);
+  ctx.fillStyle='rgba(100,155,235,0.05)'; ctx.fillRect(0,IY,W,H-IY);
+  const grd=ctx.createLinearGradient(0,IY-7,0,IY+10);
+  grd.addColorStop(0,'rgba(100,180,255,0)');grd.addColorStop(0.5,'rgba(100,185,255,0.28)');grd.addColorStop(1,'rgba(100,180,255,0)');
+  ctx.fillStyle=grd; ctx.fillRect(0,IY-7,W,17);
+  ctx.save(); ctx.strokeStyle='rgba(100,175,255,0.45)'; ctx.setLineDash([5,4]); ctx.lineWidth=1;
+  ctx.beginPath(); ctx.moveTo(0,IY); ctx.lineTo(W,IY); ctx.stroke(); ctx.restore();
+  ctx.fillStyle='rgba(140,195,255,0.4)'; ctx.font='10px system-ui,sans-serif';
+  ctx.fillText('AIR',7,IY-6); ctx.fillText('AQUEOUS PHASE',7,IY+14);
+
+  surfs.forEach(s=>{
+    ctx.save(); ctx.translate(s.x,s.y);
+    ctx.beginPath(); ctx.arc(0,0,s.r,0,Math.PI*2);
+    ctx.fillStyle=s.onInterface?'#4CAF50':'#66BB6A'; ctx.fill();
+    ctx.strokeStyle='rgba(255,255,255,0.3)'; ctx.lineWidth=0.8; ctx.stroke();
+    if(s.onInterface){ctx.strokeStyle='rgba(0,180,60,0.6)';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(0,s.r);ctx.lineTo(0,s.r+6);ctx.stroke();}
+    ctx.restore();
+  });
+  proteins.forEach(p=>{
+    if(p.state==='dead')return;
+    ctx.save(); ctx.translate(p.x,p.y);
+    const pulse=Math.sin(p.t*1.5)*0.07+1;
+    if(p.state==='native'){
+      ctx.scale(pulse,pulse); ctx.beginPath(); ctx.arc(0,0,p.r,0,Math.PI*2);
+      ctx.fillStyle='#5B9BD5'; ctx.fill(); ctx.strokeStyle='rgba(255,255,255,0.4)'; ctx.lineWidth=1.5; ctx.stroke();
+      ctx.beginPath(); ctx.arc(-2.5,-2.5,p.r*0.38,0,Math.PI*2); ctx.fillStyle='rgba(255,255,255,0.2)'; ctx.fill();
+    } else if(p.state==='unfolded'){
+      ctx.beginPath();
+      for(let i=0;i<8;i++){const a=i/8*Math.PI*2+p.t*0.25,r=p.r*(0.68+0.36*Math.sin(i*1.7+p.t));i===0?ctx.moveTo(Math.cos(a)*r,Math.sin(a)*r):ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r);}
+      ctx.closePath(); ctx.fillStyle='#ED7D31'; ctx.fill(); ctx.strokeStyle='rgba(255,255,255,0.25)'; ctx.lineWidth=1; ctx.stroke();
+    } else if(p.state==='shed'){ctx.beginPath();ctx.arc(0,0,p.r*1.1,0,Math.PI*2);ctx.fillStyle='rgba(192,0,0,0.6)';ctx.fill();}
+    ctx.restore();
+  });
+  aggs.forEach(a=>{
+    ctx.save(); ctx.translate(a.x,a.y);
+    const nc=Math.min(a.n,7);
+    for(let i=0;i<nc;i++){const ax=Math.cos(i/nc*Math.PI*2)*4.5,ay=Math.sin(i/nc*Math.PI*2)*4.5;ctx.beginPath();ctx.arc(ax,ay,a.r*0.68,0,Math.PI*2);ctx.fillStyle='rgba(192,0,0,0.82)';ctx.fill();}
+    ctx.beginPath();ctx.arc(0,0,a.r,0,Math.PI*2);ctx.strokeStyle='rgba(200,0,0,0.85)';ctx.lineWidth=1.5;ctx.stroke();
+    ctx.fillStyle='rgba(255,255,255,0.92)';ctx.font='bold 9px system-ui,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(a.n,0,0);
+    ctx.restore();
+  });
+}
+
+function updateStats() {
+  const init=Math.max(1,Math.round(getConc()*4)),nat=proteins.filter(p=>p.state==='native').length;
+  document.getElementById('s-nat').textContent=Math.round(nat/init*100)+'%';
+  document.getElementById('s-time').textContent=(simTime*TIME_SCALE).toFixed(1)+' h';
+  document.getElementById('s-agg').textContent=aggs.length;
+  document.getElementById('s-svp').textContent=svp;
+}
+
+function loop() {
+  if(!running)return;
+  for(let i=0;i<3;i++)update();
+  draw(); updateStats(); requestAnimationFrame(loop);
+}
+
+initProteins(); updProtBar(); updPS(); loop();
+</script>
+</body>
+</html>
